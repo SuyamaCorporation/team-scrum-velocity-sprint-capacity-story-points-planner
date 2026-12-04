@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>スクラムベロシティプランナー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-50 min-h-screen">
+
+<div class="max-w-5xl mx-auto px-4 py-6">
+  <div class="mb-6">
+    <h1 class="text-2xl font-bold text-gray-900">スクラムベロシティプランナー</h1>
+    <p class="text-gray-500 text-sm mt-1">ベロシティ履歴から容量計算・リリース日予測</p>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+    <!-- Left Column -->
+    <div class="space-y-6">
+
+      <!-- Sprint Velocity Input -->
+      <section class="bg-white rounded-xl shadow-sm p-5">
+        <h2 class="text-base font-semibold text-gray-800 mb-4 flex items-center gap-2">
+          <span class="bg-indigo-100 text-indigo-600 w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold">1</span>
+          過去スプリントベロシティ
+        </h2>
+        <div id="sprint-list" class="space-y-2 mb-3"></div>
+        <button onclick="addSprint()" id="add-sprint-btn" class="w-full py-2 text-sm text-indigo-600 border border-dashed border-indigo-300 rounded-lg hover:bg-indigo-50 transition">
+          + スプリントを追加（最大10件）
+        </button>
+      </section>
+
+      <!-- Team Settings -->
+      <section class="bg-white rounded-xl shadow-sm p-5">
+        <h2 class="text-base font-semibold text-gray-800 mb-4 flex items-center gap-2">
+          <span class="bg-green-100 text-green-600 w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold">2</span>
+          チーム設定
+        </h2>
+        <div class="grid grid-cols-3 gap-4">
+          <div>
+            <label class="block text-xs font-medium text-gray-500 mb-1" for="member-count">メンバー数</label>
+            <input type="number" id="member-count" value="5" min="1" max="20" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400" oninput="recalc()">
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-gray-500 mb-1" for="availability">稼働率（%）</label>
+            <input type="number" id="availability" value="80" min="10" max="100" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400" oninput="recalc()">
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-gray-500 mb-1" for="sprint-weeks">スプリント長（週）</label>
+            <input type="number" id="sprint-weeks" value="2" min="1" max="4" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400" oninput="recalc()">
+          </div>
+        </div>
+      </section>
+
+      <!-- Backlog -->
+      <section class="bg-white rounded-xl shadow-sm p-5">
+        <h2 class="text-base font-semibold text-gray-800 mb-4 flex items-center gap-2">
+          <span class="bg-orange-100 text-orange-600 w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold">3</span>
+          バックログ（最大20件）
+        </h2>
+        <div id="backlog-list" class="space-y-2 mb-3"></div>
+        <button onclick="addBacklog()" id="add-backlog-btn" class="w-full py-2 text-sm text-orange-600 border border-dashed border-orange-300 rounded-lg hover:bg-orange-50 transition">
+          + アイテムを追加
+        </button>
+      </section>
+    </div>
+
+    <!-- Right Column -->
+    <div class="space-y-6">
+
+      <!-- Stats Cards -->
+      <section class="bg-white rounded-xl shadow-sm p-5">
+        <h2 class="text-base font-semibold text-gray-800 mb-4">ベロシティ統計</h2>
+        <div class="grid grid-cols-2 gap-3 mb-4">
+          <div class="bg-indigo-50 rounded-lg p-3 text-center">
+            <p class="text-xs text-indigo-500 mb-1">平均ベロシティ</p>
+            <p class="text-2xl font-bold text-indigo-700" id="stat-avg">—</p>
+          </div>
+          <div class="bg-green-50 rounded-lg p-3 text-center">
+            <p class="text-xs text-green-500 mb-1">中央値</p>
+            <p class="text-2xl font-bold text-green-700" id="stat-median">—</p>
+          </div>
+          <div class="bg-purple-50 rounded-lg p-3 text-center">
+            <p class="text-xs text-purple-500 mb-1">移動平均（直近3）</p>
+            <p class="text-2xl font-bold text-purple-700" id="stat-ma3">—</p>
+          </div>
+          <div class="bg-orange-50 rounded-lg p-3 text-center">
+            <p class="text-xs text-orange-500 mb-1">推奨容量</p>
+            <p class="text-2xl font-bold text-orange-700" id="stat-capacity">—</p>
+          </div>
+        </div>
+        <p class="text-xs text-gray-400 text-center">推奨容量 = 平均ベロシティ × 稼働率</p>
+      </section>
+
+      <!-- SVG Chart -->
+      <section class="bg-white rounded-xl shadow-sm p-5">
+        <h2 class="text-base font-semibold text-gray-800 mb-3">ベロシティ推移</h2>
+        <div class="overflow-x-auto">
+          <svg id="velocity-chart" width="100%" height="180" viewBox="0 0 400 180" preserveAspectRatio="xMidYMid meet" role="img" aria-label="ベロシティバーチャート">
+            <text x="200" y="90" text-anchor="middle" fill="#9ca3af" font-size="13">スプリントデータを入力してください</text>
+          </svg>
+        </div>
+      </section>
+
+      <!-- Release Forecast -->
+      <section class="bg-white rounded-xl shadow-sm p-5">
+        <h2 class="text-base font-semibold text-gray-800 mb-4">リリース予測</h2>
+        <div id="forecast-empty" class="text-center py-6 text-gray-400 text-sm">
+          バックログとベロシティを入力するとリリース予測が表示されます
+        </div>
+        <div id="forecast-results" class="hidden">
+          <div class="grid grid-cols-2 gap-3 mb-3">
+            <div class="bg-blue-50 rounded-lg p-3 text-center">
+              <p class="text-xs text-blue-500 mb-1">総ストーリーポイント</p>
+              <p class="text-2xl font-bold text-blue-700" id="total-sp">0</p>
+            </div>
+            <div class="bg-teal-50 rounded-lg p-3 text-center">
+              <p class="text-xs text-teal-500 mb-1">必要スプリント数</p>
+              <p class="text-2xl font-bold text-teal-700" id="sprints-needed">—</p>
+            </div>
+          </div>
+          <div class="bg-gray-50 rounded-lg p-3">
+            <p class="text-xs text-gray-500 mb-1">予測リリース日（今日起算）</p>
+            <p class="text-base font-bold text-gray-800" id="release-date">—</p>
+          </div>
+          <div id="sprint-breakdown" class="mt-3 space-y-1"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script>
+const LS_KEY = 'scrum_planner_v1';
+
+let sprints = [];
+let backlog = [];
+
+function loadData() {
+  try {
+    const d = JSON.parse(localStorage.getItem(LS_KEY));
+    if (d) {
+      sprints = d.sprints || [];
+      backlog = d.backlog || [];
+      document.getElementById('member-count').value = d.members || 5;
+      document.getElementById('availability').value = d.avail || 80;
+      document.getElementById('sprint-weeks').value = d.weeks || 2;
+    }
+  } catch {}
+}
+
+function saveData() {
+  localStorage.setItem(LS_KEY, JSON.stringify({
+    sprints,
+    backlog,
+    members: +document.getElementById('member-count').value,
+    avail: +document.getElementById('availability').value,
+    weeks: +document.getElementById('sprint-weeks').value,
+  }));
+}
+
+function renderSprints() {
+  const list = document.getElementById('sprint-list');
+  list.innerHTML = '';
+  sprints.forEach((s, i) => {
+    const row = document.createElement('div');
+    row.className = 'flex items-center gap-2';
+
+    const lbl = document.createElement('label');
+    lbl.className = 'text-xs text-gray-500 w-20 flex-shrink-0';
+    lbl.textContent = 'Sprint ' + (i + 1);
+    lbl.htmlFor = 'sp-' + i;
+
+    const inp = document.createElement('input');
+    inp.type = 'number';
+    inp.id = 'sp-' + i;
+    inp.min = '0';
+    inp.max = '999';
+    inp.value = s;
+    inp.placeholder = '完了ポイント';
+    inp.className = 'flex-1 border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400';
+    inp.oninput = () => { sprints[i] = +inp.value || 0; saveData(); recalc(); };
+
+    const del = document.createElement('button');
+    del.className = 'text-gray-400 hover:text-red-500 transition text-lg leading-none flex-shrink-0';
+    del.textContent = '×';
+    del.setAttribute('aria-label', 'Sprint ' + (i+1) + ' を削除');
+    del.onclick = () => { sprints.splice(i, 1); saveData(); renderSprints(); recalc(); };
+
+    row.appendChild(lbl);
+    row.appendChild(inp);
+    row.appendChild(del);
+    list.appendChild(row);
+  });
+  document.getElementById('add-sprint-btn').disabled = sprints.length >= 10;
+  document.getElementById('add-sprint-btn').className = sprints.length >= 10
+    ? 'w-full py-2 text-sm text-gray-400 border border-dashed border-gray-300 rounded-lg cursor-not-allowed'
+    : 'w-full py-2 text-sm text-indigo-600 border border-dashed border-indigo-300 rounded-lg hover:bg-indigo-50 transition';
+}
+
+function addSprint() {
+  if (sprints.length >= 10) return;
+  sprints.push(0);
+  saveData();
+  renderSprints();
+  recalc();
+}
+
+function renderBacklog() {
+  const list = document.getElementById('backlog-list');
+  list.innerHTML = '';
+  backlog.forEach((item, i) => {
+    const row = document.createElement('div');
+    row.className = 'flex items-center gap-2';
+
+    const nameInp = document.createElement('input');
+    nameInp.type = 'text';
+    nameInp.id = 'bl-name-' + i;
+    nameInp.value = item.name;
+    nameInp.placeholder = 'アイテム名';
+    nameInp.className = 'flex-1 border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400';
+    nameInp.oninput = () => { backlog[i].name = nameInp.value; saveData(); recalc(); };
+
+    const ptInp = document.createElement('input');
+    ptInp.type = 'number';
+    ptInp.id = 'bl-pt-' + i;
+    ptInp.value = item.points;
+    ptInp.min = '1';
+    ptInp.max = '100';
+    ptInp.placeholder = 'SP';
+    ptInp.className = 'w-16 border border-gray-300 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 text-center';
+    ptInp.oninput = () => { backlog[i].points = +ptInp.value || 0; saveData(); recalc(); };
+
+    const del = document.createElement('button');
+    del.className = 'text-gray-400 hover:text-red-500 transition text-lg leading-none flex-shrink-0';
+    del.textContent = '×';
+    del.setAttribute('aria-label', item.name + ' を削除');
+    del.onclick = () => { backlog.splice(i, 1); saveData(); renderBacklog(); recalc(); };
+
+    row.appendChild(nameInp);
+    row.appendChild(ptInp);
+    row.appendChild(del);
+    list.appendChild(row);
+  });
+  document.getElementById('add-backlog-btn').disabled = backlog.length >= 20;
+}
+
+function addBacklog() {
+  if (backlog.length >= 20) return;
+  backlog.push({ name: '', points: 5 });
+  saveData();
+  renderBacklog();
+}
+
+function median(arr) {
+  if (!arr.length) return 0;
+  const s = [...arr].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 === 0 ? (s[m-1] + s[m]) / 2 : s[m];
+}
+
+function recalc() {
+  const vals = sprints.filter(v => v > 0);
+  const avail = (+document.getElementById('availability').value || 80) / 100;
+  const weeks = +document.getElementById('sprint-weeks').value || 2;
+
+  if (!vals.length) {
+    document.getElementById('stat-avg').textContent = '—';
+    document.getElementById('stat-median').textContent = '—';
+    document.getElementById('stat-ma3').textContent = '—';
+    document.getElementById('stat-capacity').textContent = '—';
+    drawChart([]);
+    updateForecast(0, 0, weeks);
+    return;
+  }
+
+  const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+  const med = median(vals);
+  const ma3 = vals.length >= 3 ? vals.slice(-3).reduce((a, b) => a + b, 0) / 3 : avg;
+  const capacity = avg * avail;
+
+  document.getElementById('stat-avg').textContent = avg.toFixed(1);
+  document.getElementById('stat-median').textContent = med.toFixed(1);
+  document.getElementById('stat-ma3').textContent = ma3.toFixed(1);
+  document.getElementById('stat-capacity').textContent = capacity.toFixed(1);
+
+  drawChart(vals);
+  const totalSP = backlog.reduce((a, b) => a + (b.points || 0), 0);
+  updateForecast(totalSP, capacity, weeks);
+}
+
+function drawChart(vals) {
+  const svg = document.getElementById('velocity-chart');
+  if (!vals.length) {
+    svg.innerHTML = '<text x="200" y="90" text-anchor="middle" fill="#9ca3af" font-size="13">スプリントデータを入力してください</text>';
+    return;
+  }
+
+  const W = 400, H = 160, padL = 30, padR = 10, padT = 15, padB = 30;
+  const chartW = W - padL - padR;
+  const chartH = H - padT - padB;
+  const maxV = Math.max(...vals, 1);
+  const barW = Math.min(30, (chartW / vals.length) - 4);
+
+  let content = '';
+
+  // Gridlines
+  for (let g = 0; g <= 4; g++) {
+    const y = padT + (chartH / 4) * g;
+    const v = Math.round(maxV * (1 - g/4));
+    content += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#f3f4f6" stroke-width="1"/>`;
+    content += `<text x="${padL - 4}" y="${y + 4}" text-anchor="end" fill="#9ca3af" font-size="9">${v}</text>`;
+  }
+
+  // Bars
+  vals.forEach((v, i) => {
+    const barH = (v / maxV) * chartH;
+    const x = padL + (chartW / vals.length) * i + (chartW / vals.length - barW) / 2;
+    const y = padT + chartH - barH;
+    content += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW}" height="${barH.toFixed(1)}" fill="#6366f1" rx="3" role="img" aria-label="Sprint ${i+1}: ${v}ポイント"/>`;
+    content += `<text x="${(x + barW/2).toFixed(1)}" y="${(y - 3).toFixed(1)}" text-anchor="middle" fill="#4f46e5" font-size="9" font-weight="bold">${v}</text>`;
+    content += `<text x="${(x + barW/2).toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="#9ca3af" font-size="9">S${i+1}</text>`;
+  });
+
+  // Average line
+  const avgV = vals.reduce((a, b) => a + b, 0) / vals.length;
+  const avgY = padT + chartH - (avgV / maxV) * chartH;
+  content += `<line x1="${padL}" y1="${avgY.toFixed(1)}" x2="${W - padR}" y2="${avgY.toFixed(1)}" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="4,3"/>`;
+  content += `<text x="${W - padR + 2}" y="${avgY + 4}" fill="#f59e0b" font-size="9">avg</text>`;
+
+  svg.innerHTML = content;
+}
+
+function updateForecast(totalSP, capacity, weeks) {
+  document.getElementById('total-sp').textContent = totalSP;
+  if (!totalSP || !capacity) {
+    document.getElementById('forecast-empty').classList.remove('hidden');
+    document.getElementById('forecast-results').classList.add('hidden');
+    return;
+  }
+
+  document.getElementById('forecast-empty').classList.add('hidden');
+  document.getElementById('forecast-results').classList.remove('hidden');
+
+  const sprintsNeeded = Math.ceil(totalSP / capacity);
+  const daysNeeded = sprintsNeeded * weeks * 7;
+  const releaseDate = new Date();
+  releaseDate.setDate(releaseDate.getDate() + daysNeeded);
+  const dateStr = releaseDate.getFullYear() + '年' +
+    (releaseDate.getMonth() + 1) + '月' +
+    releaseDate.getDate() + '日';
+
+  document.getElementById('sprints-needed').textContent = sprintsNeeded;
+  document.getElementById('release-date').textContent = dateStr + '（' + daysNeeded + '日後）';
+
+  // Sprint breakdown
+  const breakdown = document.getElementById('sprint-breakdown');
+  breakdown.innerHTML = '';
+  let rem = totalSP;
+  for (let n = 1; n <= Math.min(sprintsNeeded, 10); n++) {
+    const sp = Math.min(rem, Math.round(capacity));
+    rem -= sp;
+    const row = document.createElement('div');
+    row.className = 'flex items-center gap-2 text-xs';
+    const lbl = document.createElement('span');
+    lbl.className = 'text-gray-500 w-20 flex-shrink-0';
+    lbl.textContent = 'Sprint ' + n;
+    const bar = document.createElement('div');
+    bar.className = 'flex-1 bg-gray-100 rounded-full h-2';
+    const fill = document.createElement('div');
+    fill.className = 'bg-indigo-400 h-2 rounded-full';
+    fill.style.width = Math.min(100, (sp / (capacity || 1)) * 100) + '%';
+    bar.appendChild(fill);
+    const pt = document.createElement('span');
+    pt.className = 'text-gray-600 w-12 text-right flex-shrink-0';
+    pt.textContent = sp + ' SP';
+    row.appendChild(lbl);
+    row.appendChild(bar);
+    row.appendChild(pt);
+    breakdown.appendChild(row);
+  }
+  if (sprintsNeeded > 10) {
+    const more = document.createElement('p');
+    more.className = 'text-xs text-gray-400 text-center pt-1';
+    more.textContent = '...他 ' + (sprintsNeeded - 10) + ' スプリント';
+    breakdown.appendChild(more);
+  }
+}
+
+// Init with defaults
+loadData();
+if (!sprints.length) {
+  sprints = [42, 38, 45, 50, 47, 53];
+}
+if (!backlog.length) {
+  backlog = [
+    { name: 'ユーザー認証機能', points: 13 },
+    { name: 'ダッシュボード画面', points: 21 },
+    { name: 'API連携', points: 8 },
+    { name: 'テスト作成', points: 13 },
+    { name: 'デプロイ設定', points: 5 },
+  ];
+}
+renderSprints();
+renderBacklog();
+recalc();
+</script>
+</body>
+</html>
